@@ -864,33 +864,96 @@ bicubic). BACKEND is checked even when IMAGE fits (R2)."
                                                        :backend backend)
         image)))
 
-(defun fit-image (image &key max-width max-height enlarge (filter :lanczos3) (reducing-gap 2)
-                          (backend *resize-backends*))
-  "→ IMAGE scaled to fit MAX-WIDTH and / or MAX-HEIGHT (at least one),
-keeping its aspect ratio: the scale is the smallest the given sides allow,
-each new side rounded half up and at least 1. Smaller images are enlarged
-only when ENLARGE; IMAGE itself comes back when the scale is 1. FILTER,
-REDUCING-GAP and BACKEND go to RESIZE-IMAGE (image-protocol#3: sizing photos
-for vision-model input, e.g. :MAX-WIDTH 1536 :MAX-HEIGHT 1536). BACKEND is
-checked even when the scale is 1 (R2)."
+(defun %half-up (x)
+  "X rounded half up, at least 1: fit-image's rounding of a scaled side."
+  (max 1 (floor (+ x 1/2))))
+
+(defun %budget-size (w h budget long-cap short-cap)
+  "→ (values width height): the largest long side N ≤ LONG-CAP (or BUDGET)
+whose short side, W:H's exact short / long × N rounded half up (at least 1),
+gives N × short ≤ BUDGET and short ≤ SHORT-CAP (NIL: no cap). Both N × short
+and short only grow with N, so a binary search finds it; N = 1 always fits."
+  (let* ((long (max w h)) (short (min w h))
+         (lo 1) (hi (min budget (or long-cap budget))))
+    (flet ((short-side (n) (%half-up (/ (* short n) long))))
+      (flet ((fits-p (n)
+               (let ((s (short-side n)))
+                 (and (<= (* n s) budget) (or (null short-cap) (<= s short-cap))))))
+        (loop while (< lo hi)
+              do (let ((mid (ceiling (+ lo hi) 2)))
+                   (if (fits-p mid) (setf lo mid) (setf hi (1- mid)))))
+        (if (>= w h)
+            (values lo (short-side lo))
+            (values (short-side lo) lo))))))
+
+(defun %fit-size (w h max-width max-height max-pixels enlarge)
+  "→ (values width height) of FIT-IMAGE for a W × H image (both positive).
+First the side scale: the smallest of MAX-WIDTH / W, MAX-HEIGHT / H and, unless
+ENLARGE, 1, each side rounded half up. When MAX-PIXELS is given and that size
+(or, with no side scale, any) is over it, %BUDGET-SIZE lowers the scale until
+width × height ≤ MAX-PIXELS, never past the side scale's sizes."
+  (let* ((scales (remove nil (list (and max-width (/ max-width w))
+                                   (and max-height (/ max-height h))
+                                   (and (not enlarge) 1))))
+         (scale (and scales (reduce #'min scales)))
+         (sw (and scale (%half-up (* w scale))))
+         (sh (and scale (%half-up (* h scale)))))
+    (if (and scale (or (null max-pixels) (<= (* sw sh) max-pixels)))
+        (values sw sh)
+        (%budget-size w h max-pixels
+                      (and scale (max sw sh))
+                      (and scale (if (>= w h) sh sw))))))
+
+(defun fit-image (image &key max-width max-height max-pixels enlarge (filter :lanczos3)
+                          (reducing-gap 2) (backend *resize-backends*))
+  "→ IMAGE scaled to fit MAX-WIDTH, MAX-HEIGHT and / or MAX-PIXELS (at least
+one), keeping its aspect ratio; every bound given holds. Smaller images are
+enlarged only when ENLARGE; IMAGE itself comes back when the size does not
+change. FILTER, REDUCING-GAP and BACKEND go to RESIZE-IMAGE, so the native
+fast path of a backend such as image-backend-stb applies (image-protocol#3:
+sizing photos for vision-model input). BACKEND is checked even when the
+size does not change (R2).
+
+Sides: the scale is the smallest the given sides allow, each new side rounded
+half up and at least 1.
+
+MAX-PIXELS (image-protocol#6), a pixel budget: when width × height of that
+size is over it, the long side becomes the largest N whose short side (the
+exact short / long × N, rounded half up, at least 1) gives N × short ≤
+MAX-PIXELS, with neither side above the side-limited size. So the budget is
+never exceeded, the short side is within half a pixel of the exact aspect
+ratio, and a budget alone never enlarges unless ENLARGE. The search is exact
+integer arithmetic, so the result is the same on every implementation.
+
+Vision models (as documented in December 2026): Claude reads up to 2576 px
+on the long edge and 4784 visual tokens of 28 × 28 px (≈ 3.75 MP) on Claude
+4.7 and later, 1568 px and 1568 tokens (≈ 1.23 MP) on older models
+(platform.claude.com/docs/en/build-with-claude/vision); a token is a whole
+patch, ⌈w/28⌉ × ⌈h/28⌉, so a pixel budget such as :MAX-WIDTH 2576
+:MAX-HEIGHT 2576 :MAX-PIXELS 3700000 approximates the token limit and does
+not replace a patch count. OpenAI's tile models fit high-detail images into
+2048 × 2048, then scale the short side to 768 (:MAX-WIDTH 2048 :MAX-HEIGHT 2048
+covers the first step); its patch models (32 px patches, e.g. 2,500 patches,
+≈ 2.56 MP) take :MAX-PIXELS 2560000
+(developers.openai.com/api/docs/guides/images-vision).
+
+For large reductions, :FILTER :BOX averages areas (OpenCV's INTER_AREA for
+integer factors); the default :LANCZOS3 with the reducing gap of 2 is sharper."
   (%ops-image image :fit)
-  (unless (or max-width max-height)
-    (%bad-argument :fit 'max-width max-width "give :max-width, :max-height or both"))
-  (loop for (name value) in `((max-width ,max-width) (max-height ,max-height))
+  (unless (or max-width max-height max-pixels)
+    (%bad-argument :fit 'max-width max-width "give :max-width, :max-height, :max-pixels or some"))
+  (loop for (name value) in `((max-width ,max-width) (max-height ,max-height)
+                              (max-pixels ,max-pixels))
         unless (or (null value) (typep value '(integer 1)))
           do (%bad-argument :fit name value "NIL or a positive integer"))
   (%resize-backend-list backend :fit)
   (let ((w (image-width image)) (h (image-height image)))
     (when (or (zerop w) (zerop h))
       (return-from fit-image image))
-    (let* ((scale (min (if max-width (/ max-width w) most-positive-fixnum)
-                       (if max-height (/ max-height h) most-positive-fixnum)))
-           (scale (if enlarge scale (min scale 1))))
-      (if (= scale 1)
+    (multiple-value-bind (width height) (%fit-size w h max-width max-height max-pixels enlarge)
+      (if (and (= width w) (= height h))
           image
-          (resize-image image
-                        (max 1 (floor (+ (* w scale) 1/2)))
-                        (max 1 (floor (+ (* h scale) 1/2)))
+          (resize-image image width height
                         :filter filter :reducing-gap reducing-gap :backend backend)))))
 
 ;;; Composite

@@ -158,7 +158,62 @@
       (ok (equal '(1000 750) (size :max-width 1000 :enlarge t)))
       (ok (every (lambda (v) (= v 9)) (%px (img:fit-image src :max-width 37))) "flat stays flat")
       (ok (signals (img:fit-image src) 'img:image-invalid-argument) "needs a side")
-      (ok (signals (img:fit-image src :max-width 0) 'img:image-invalid-argument)))))
+      (ok (signals (img:fit-image src :max-width 0) 'img:image-invalid-argument))
+      (ok (signals (img:fit-image src :max-pixels 0) 'img:image-invalid-argument))
+      (ok (signals (img:fit-image src :max-pixels 1.5) 'img:image-invalid-argument)))))
+
+;;; image-protocol#6: a pixel budget. Expected sizes worked by hand: the long
+;;; side N is the largest with N × half-up(short / long × N) ≤ the budget,
+;;; e.g. 4032 × 3024 into 3.7 MP: N = 2221 gives 1666 (0.75 × 2221 = 1665.75)
+;;; and 3 700 186 px, over; N = 2220 gives 1665 and 3 696 300 px.
+
+(deftest ops-fit-image-max-pixels
+  "Table of sizes × budgets: (w h keys expected-w expected-h)."
+  (dolist (row '((4032 3024 (:max-width 2576 :max-height 2576 :max-pixels 3700000) 2220 1665)
+                 (2480 3508 (:max-width 2576 :max-height 2576 :max-pixels 3700000) 1617 2287)
+                 (400 300 (:max-pixels 10000) 115 86)
+                 (300 400 (:max-pixels 10000) 86 115)
+                 (400 300 (:max-pixels 10000 :enlarge t) 115 86)
+                 (400 300 (:max-pixels 120000) 400 300)
+                 (400 300 (:max-pixels 200000) 400 300)
+                 (400 300 (:max-pixels 480000 :enlarge t) 800 600)
+                 (400 300 (:max-width 100 :max-pixels 1000000) 100 75)
+                 (1000 10 (:max-pixels 50) 50 1)
+                 (3840 2160 (:max-width 1568 :max-height 1568 :max-pixels 1229312) 1478 831)
+                 (5 3 (:max-pixels 1) 1 1)))
+    (destructuring-bind (w h keys ew eh) row
+      (let* ((src (%solid w h :gray '(9)))
+             (out (apply #'img:fit-image src :filter :nearest keys)))
+        (ok (equal (list ew eh) (list (img:image-width out) (img:image-height out)))
+            (format nil "~dx~d ~s -> ~dx~d" w h keys ew eh))
+        (when (and (= w ew) (= h eh))
+          (ok (eq src out) "no change: IMAGE itself"))))))
+
+(deftest ops-fit-image-max-pixels-invariants
+  "Over a sweep of sizes and budgets: within budget and side limits, never
+enlarged, the short side within 1 px of the exact aspect, and N + 1 over."
+  (let ((failures '()))
+    (dolist (size '((1 1) (2 1) (7 3) (100 100) (640 480) (480 640) (1000 3) (3 1000)
+                    (1920 1080) (4032 3024) (2480 3508) (16384 1)))
+      (dolist (budget '(1 2 50 999 10000 65536 786432 1150000 3700000))
+        (dolist (side '(nil 512 2576))
+          (destructuring-bind (w h) size
+            (multiple-value-bind (nw nh) (img::%fit-size w h side side budget nil)
+              (let ((long (max nw nh)) (short (min nw nh))
+                    (exact (/ (* (min w h) (max nw nh)) (max w h))))
+                (unless (and (<= (* nw nh) budget) (<= nw w) (<= nh h)
+                             (or (null side) (and (<= nw side) (<= nh side)))
+                             (or (= short 1) (<= (abs (- short exact)) 1))
+                             (or (= (* nw nh) (* w h))
+                                 (multiple-value-bind (bw bh)
+                                     (img::%fit-size w h side side nil nil)
+                                   (and (= bw nw) (= bh nh)))
+                                 (let ((s2 (max 1 (floor (+ (/ (* (min w h) (1+ long)) (max w h)) 1/2)))))
+                                   (or (> (* (1+ long) s2) budget)
+                                       (> (1+ long) (max w h))
+                                       (and side (or (> (1+ long) side) (> s2 side)))))))
+                  (push (list w h side budget nw nh) failures))))))))
+    (ok (null failures) (format nil "failures: ~s" failures))))
 
 (deftest ops-composite-pillow-parity
   (let ((dst (img:make-image :width 3 :height 1 :format :rgba

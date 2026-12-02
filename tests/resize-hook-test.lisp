@@ -173,7 +173,11 @@ value DESIGNATOR (EQ)."
                                                                   :backend b))))))
       (ok (and c (= 20 (second c)) (= 10 (third c)) (eq :bilinear (getf (keys c) :filter))
                (eql 2 (getf (keys c) :reducing-gap)))
-          "fit-image: its size, its filter and its gap 2"))))
+          "fit-image: its size, its filter and its gap 2"))
+    (let ((c (ignore-errors
+              (call (lambda (b) (img:fit-image (%photo :rgb 40 30) :max-pixels 300 :backend b))))))
+      (ok (and c (= 20 (second c)) (= 15 (third c)))
+          "fit-image :max-pixels: the budget size reaches the backend"))))
 
 (deftest resize-hook-designators
   "R1: NIL, a backend or a list of backends; *RESIZE-BACKENDS* is the default.

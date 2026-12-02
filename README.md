@@ -29,6 +29,7 @@ Pillow's most used calls. They are eager and functional: each returns a new `ima
 (stack-image:resize-image img 80 60 :filter :bilinear :reducing-gap 2)
 (stack-image:thumbnail img 128 128)                        ; keep aspect, never enlarge
 (stack-image:fit-image img :max-width 1536 :max-height 1536) ; one or both sides; :enlarge t
+(stack-image:fit-image img :max-width 2576 :max-height 2576 :max-pixels 3700000) ; + a pixel budget
 (stack-image:crop-image img 10 20 100 50)                  ; x y width height
 (stack-image:rotate-image img 90)                          ; counter-clockwise, multiples of 90
 (stack-image:flip-image img :horizontal)                   ; or :vertical
@@ -39,7 +40,7 @@ Pillow's most used calls. They are eager and functional: each returns a new `ima
 |-----------|--------|-------|
 | `resize-image image w h &key filter reducing-gap linear backend` | `resize((w, h), filter, reducing_gap=…)` | Filters (`+resize-filters+`): `:nearest` `:box` `:bilinear` `:bicubic` `:lanczos3`. Samples equal Pillow 11.3's, byte for byte: the same separable convolution in 22-bit fixed point (the kernel widens with the reduction, is clipped at the edges and normalised), each pass rounded to 8 bits, colour premultiplied by alpha in 8 bits (so transparent pixels do not bleed), and `:nearest` picking the same pixel at exact ties. `:reducing-gap` box-reduces by an integer factor first, which makes reductions of 4× and more faster (since 0.3.1: 2048² → 512² RGB bicubic in 24 ms with a gap of 2 against 46 ms without, on an M-series Mac); a float gap counts as the decimal it prints as, so `1.7`, a single float, is Python's `1.7`. As in Pillow, not for images with alpha (Pillow resizes their premultiplied copy without the gap). `:linear t` resamples in linear light, in floats (Pillow has no equivalent). The output size is checked against `*image-limits*` |
 | `thumbnail image max-w max-h &key filter reducing-gap backend` | `thumbnail((max-w, max-h))` | Pillow's size rounding (in doubles, so near ties go the same way); `reducing-gap` defaults to 2 as in Pillow, so an image with alpha is resized without it. The filter defaults to Lanczos3 here (Pillow: bicubic) |
-| `fit-image image &key max-width max-height enlarge filter backend` | — | Scale to one or both bounds, rounded half up (#3) |
+| `fit-image image &key max-width max-height max-pixels enlarge filter backend` | — | Scale to the side bounds, rounded half up (#3), and to a pixel budget (#6, see below) |
 | `crop-image image x y w h` | `crop((x, y, x + w, y + h))` | The region must lie inside the image |
 | `rotate-image image degrees` | `rotate(degrees, expand=True)` / `transpose(ROTATE_*)` | Multiples of 90, counter-clockwise; negative values turn clockwise |
 | `flip-image image :horizontal / :vertical` | `transpose(FLIP_LEFT_RIGHT / FLIP_TOP_BOTTOM)` | |
@@ -48,6 +49,29 @@ Pillow's most used calls. They are eager and functional: each returns a new `ima
 Parity is tested against Pillow 11.3 byte for byte: `tests/pillow-parity.py` writes `tests/pillow-parity.sexp` (300 resizes of noise images in every format, with every filter, with and without a reducing gap, decimal gaps such as `1.7` and reductions of 4× and 8× included; 300 thumbnail sizes; composites with alpha 0, 255 and in between). `pillow-parity.py --random N` writes a stress set that `IMAGE_PROTOCOL_PARITY=file cl-repo test` runs instead.
 
 A bad argument signals `image-invalid-argument`, with `image-invalid-argument-operation`, `-argument`, `-value` and `-reason`. A depth-16 image signals `image-unsupported-feature`. Arbitrary-angle rotation, drawing and text are not covered.
+
+### Pixel budget for vision models (0.4.0)
+
+`fit-image`'s `:max-pixels` keeps width × height within a budget, for models that limit area as well as sides: a 300 dpi A4 scan (2480 × 3508) and a 12 MP photo (4032 × 3024) are both under 3600 px a side but far over 3.7 MP.
+
+| | |
+|---|---|
+| Bounds | `:max-width`, `:max-height`, `:max-pixels`, at least one; all given hold. A budget alone never enlarges, unless `:enlarge t` |
+| Rounding | The side bounds give a size as before (rounded half up). When it is over the budget, the long side becomes the largest N whose short side, the exact short / long × N rounded half up (at least 1), gives N × short ≤ `:max-pixels` without passing the side-bound size. Exact integer arithmetic, so the budget is never exceeded, the short side is within half a pixel of the exact aspect ratio, and every implementation gives the same size |
+| Examples | 4032 × 3024 with `:max-width 2576 :max-height 2576 :max-pixels 3700000` → 2220 × 1665 (2221 would give 1666 and 3 700 186 px); 2480 × 3508 → 1617 × 2287 |
+| Backends | The size is computed in the protocol and resized through `resize-image`, so `:backend` (e.g. image-backend-stb's native path) works as for the side bounds |
+| Filter | For large reductions `:filter :box` averages areas (OpenCV's `INTER_AREA` for integer factors); the default `:lanczos3` with a reducing gap of 2 is sharper |
+
+Budgets the providers document (December 2026):
+
+| Model | Bounds | Source |
+|---|---|---|
+| Claude 4.7 and later | 2576 px long edge, 4784 visual tokens of 28 × 28 px (≈ 3.75 MP): `:max-width 2576 :max-height 2576 :max-pixels 3700000` | [Claude vision](https://platform.claude.com/docs/en/build-with-claude/vision) |
+| Other Claude models | 1568 px, 1568 tokens (≈ 1.23 MP): `:max-width 1568 :max-height 1568 :max-pixels 1150000` | same |
+| OpenAI tile models, high detail | Fit 2048 × 2048, then the short side to 768: `:max-width 2048 :max-height 2048`, then a second `fit-image` on the short side | [OpenAI images and vision](https://developers.openai.com/api/docs/guides/images-vision) |
+| OpenAI patch models, high detail | 32 px patches, 2,500 for most (≈ 2.56 MP), 2048 px max dimension: `:max-width 2048 :max-height 2048 :max-pixels 2500000` | same |
+
+A pixel budget is not a token count: tokens count whole patches (Claude: ⌈w / 28⌉ × ⌈h / 28⌉), so 2220 × 1665 is within 3.7 MP but 80 × 60 = 4800 tokens, and the provider still scales it down a little. Where that matters, check the patch count of the result.
 
 ### Native fast path (0.3.0)
 
