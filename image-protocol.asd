@@ -1,7 +1,7 @@
 (defsystem "image-protocol"
   :version "0.4.0"
   :description "CLOS image decoding/encoding protocol for cl-stack: pixels, limits, sniffing, conversion, orientation, editing operations, multi-backend dispatch, a backend hook for native resizing"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ("bordeaux-threads" (:version "buffer-protocol" "0.1.0"))
   :serial t
