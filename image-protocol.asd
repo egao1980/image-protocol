@@ -20,7 +20,7 @@
   :in-order-to ((test-op (test-op "image-protocol/tests"))))
 
 (defsystem "image-protocol/tests"
-  :depends-on ("image-protocol" "rove")
+  :depends-on ("image-protocol" (:version "rove" "0.15.1") (:version "rove-fixtures" "0.1.2"))
   :pathname "tests"
   :serial t
   :components ((:file "package")
