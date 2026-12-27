@@ -48,7 +48,7 @@ Pillow's most used calls. They are eager and functional: each returns a new `ima
 
 Parity is tested against Pillow 11.3 byte for byte: `tests/pillow-parity.py` writes `tests/pillow-parity.sexp` (300 resizes of noise images in every format, with every filter, with and without a reducing gap, decimal gaps such as `1.7` and reductions of 4× and 8× included; 300 thumbnail sizes; composites with alpha 0, 255 and in between). `pillow-parity.py --random N` writes a stress set that `IMAGE_PROTOCOL_PARITY=file cl-repo test` runs instead.
 
-A bad argument signals `image-invalid-argument`, with `image-invalid-argument-operation`, `-argument`, `-value` and `-reason`. A depth-16 image signals `image-unsupported-feature`. Arbitrary-angle rotation, drawing and text are not covered.
+A bad argument signals `image-invalid-argument`, with `image-invalid-argument-operation`, `-argument`, `-value` and `-reason`. A depth-16 or float image signals `image-unsupported-feature`, since 0.4.1 also in `convert-image` and `apply-orientation` (unless there is nothing to do and they return the image itself). Arbitrary-angle rotation, drawing and text are not covered.
 
 ### Pixel budget for vision models (0.4.0)
 

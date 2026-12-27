@@ -74,9 +74,10 @@ prescribes; every other slot, ORIENTATION included, is copied."
 
 (defun apply-orientation (image)
   "→ IMAGE rotated / flipped upright per its ORIENTATION (1–8), with
-ORIENTATION cleared. Returns IMAGE itself when there is nothing to do."
+ORIENTATION cleared. Returns IMAGE itself when there is nothing to do. Depth 8
+only, else IMAGE-UNSUPPORTED-FEATURE (0.4.1, #17)."
   (let ((o (image-orientation image)))
     (when (or (null o) (= o 1)) (return-from apply-orientation image))
-    (let ((out (%remap-oriented image o)))
+    (let ((out (%remap-oriented (%ops-image image :orientation) o)))
       (setf (image-orientation out) nil)
       out)))

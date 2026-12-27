@@ -18,9 +18,11 @@
 (defun convert-image (image format)
   "→ IMAGE in pixel FORMAT (:GRAY :GRAY-ALPHA :RGB :RGBA). Adding alpha makes
 it 255; dropping alpha discards it (no compositing). Returns IMAGE itself if
-it is already in FORMAT."
+it is already in FORMAT. Depth 8 only: IMAGE-UNSUPPORTED-FEATURE for another
+depth, whose sample layout is not defined yet (0.4.1, #17)."
   (let ((from (image-format image)))
     (when (eq from format) (return-from convert-image image))
+    (%ops-image image :convert)
     (let* ((n (* (image-width image) (image-height image)))
            (src (image-pixels image))
            (sc (channels from)) (dc (channels format))

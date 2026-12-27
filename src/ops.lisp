@@ -11,16 +11,6 @@
 ;;; equivalent) runs the same steps in floats. Composite is Pillow's
 ;;; Porter-Duff over in 7-bit fixed point.
 
-(defun %ops-image (image operation)
-  "IMAGE, checked for OPERATION: an 8-bit IMAGE whose pixels match its size."
-  (unless (image-p image)
-    (error 'image-invalid-argument :operation operation :argument 'image :value image
-                                   :reason "not an image"))
-  (unless (eql 8 (image-depth image))
-    (error 'image-unsupported-feature
-           :feature (format nil "~(~A~) of a depth-~A image" operation (image-depth image))))
-  (%check-image image))
-
 (defun %bad-argument (operation argument value reason)
   (error 'image-invalid-argument :operation operation :argument argument :value value
                                  :reason reason))
