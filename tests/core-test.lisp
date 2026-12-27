@@ -20,6 +20,35 @@
     (ok (equalp (img:image-pixels (img:convert-image ga :rgba)) #(7 7 7 9))))
   (ok (equalp (img:depth-16-to-8 #(0 257 65535 32767 32768)) #(0 1 255 127 128))))
 
+;;; #17: the pixels of a depth-16 or float image were read as octets of depth 8.
+(deftest-parametrize only-depth-8-is-converted
+    ((depth octets-per-sample)
+     (16 2)
+     (:float 4))
+  (flet ((wide (format channels &optional orientation)
+           (img:make-image :width 1 :height 1 :format format :depth depth
+                           :orientation orientation
+                           :pixels (make-array (* channels octets-per-sample)
+                                               :element-type '(unsigned-byte 8)
+                                               :initial-element 40))))
+    (loop for (from channels) in '((:gray 1) (:gray-alpha 2) (:rgb 3) (:rgba 4))
+          for image = (wide from channels)
+          do (dolist (to '(:gray :gray-alpha :rgb :rgba))
+               (if (eq from to)
+                   (ok (eq image (img:convert-image image to)) "nothing to convert")
+                   (ok (signals (img:convert-image image to) 'img:image-unsupported-feature)
+                       (format nil "~a to ~a" from to)))))
+    (ok (signals (img:crop-image (wide :rgb 3) 0 0 1 1) 'img:image-unsupported-feature))
+    (ok (signals (img:apply-orientation (wide :rgb 3 6)) 'img:image-unsupported-feature))
+    (let ((upright (wide :rgb 3 1)))
+      (ok (eq upright (img:apply-orientation upright)) "nothing to turn"))))
+
+(deftest pixels-that-do-not-match-the-size
+  (ok (signals (img:convert-image (img:make-image :width 2 :height 1 :format :rgb
+                                                  :pixels (octets '(1 2 3 4 5 6 7)))
+                                  :rgba)
+               'img:image-corrupt)))
+
 (defun grid (w h)
   "W × H gray image whose pixel value is its index."
   (img:make-image :width w :height h :format :gray

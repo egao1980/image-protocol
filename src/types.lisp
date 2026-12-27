@@ -50,3 +50,13 @@
       (error 'image-corrupt :cause (format nil "~D pixel bytes, expected ~D"
                                            (length (image-pixels image)) expected))))
   image)
+
+(defun %ops-image (image operation)
+  "IMAGE, checked for OPERATION: an 8-bit IMAGE whose pixels match its size."
+  (unless (image-p image)
+    (error 'image-invalid-argument :operation operation :argument 'image :value image
+                                   :reason "not an image"))
+  (unless (eql 8 (image-depth image))
+    (error 'image-unsupported-feature
+           :feature (format nil "~(~A~) of a depth-~A image" operation (image-depth image))))
+  (%check-image image))
