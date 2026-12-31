@@ -946,6 +946,37 @@ integer factors); the default :LANCZOS3 with the reducing gap of 2 is sharper."
           (resize-image image width height
                         :filter filter :reducing-gap reducing-gap :backend backend)))))
 
+;;; Icon sizes (#19)
+
+(defparameter +icon-sizes+
+  '((:ico 16 24 32 48 64 256)
+    (:icns 16 32 64 128 256 512 1024))
+  "The sizes ICON-IMAGES makes for each icon format unless told otherwise.")
+
+(defun icon-images (image format &key sizes (filter :lanczos3) (backend *resize-backends*))
+  "→ a list of square versions of IMAGE, ready for ENCODE-IMAGE in the icon
+format FORMAT (:ICO or :ICNS). IMAGE must be square. SIZES are the sides in
+pixels, each at most IMAGE's own: an icon is never enlarged. The default is
+the usual sizes of FORMAT (:ICO 16 24 32 48 64 256, :ICNS 16 32 64 128 256
+512 1024) up to IMAGE's. FILTER and BACKEND are RESIZE-IMAGE's."
+  (%ops-image image :icon-images)
+  (let* ((side (image-width image))
+         (size (list side (image-height image)))
+         (usual (rest (assoc format +icon-sizes+))))
+    (unless usual
+      (%bad-argument :icon-images 'format format "one of :ICO :ICNS"))
+    (unless (= side (image-height image))
+      (%bad-argument :icon-images 'image size "not square"))
+    (dolist (wanted sizes)
+      (unless (typep wanted `(integer 1 ,side))
+        (%bad-argument :icon-images 'sizes wanted
+                       (format nil "a side of 1 to ~D, the image's own, expected" side))))
+    (mapcar (lambda (side) (resize-image image side side :filter filter :backend backend))
+            (or sizes
+                (remove side usual :test #'<)
+                (%bad-argument :icon-images 'image size
+                               (format nil "smaller than the smallest icon, ~D" (first usual)))))))
+
 ;;; Composite
 
 (declaim (inline %shift-div255 %over-coefficient))

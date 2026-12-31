@@ -16,6 +16,7 @@
 
 (dolist (s `((:jxl 0 (#xff #x0a))
              (:ico 0 (0 0 1 0))
+             (:icns 0 (105 99 110 115))
              (:qoi 0 ,(%ascii "qoif"))
              (:tiff 0 (#x4d #x4d 0 #x2a)) (:tiff 0 (#x49 #x49 #x2a 0))
              (:pnm 0 ,(%ascii "P1")) (:pnm 0 ,(%ascii "P2")) (:pnm 0 ,(%ascii "P3"))

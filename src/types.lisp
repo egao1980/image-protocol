@@ -5,6 +5,9 @@
 
 (defparameter pixel-formats '(:gray :gray-alpha :rgb :rgba))
 
+(defparameter +icon-formats+ '(:ico :icns)
+  "Formats whose files hold one picture in several sizes.")
+
 (defun channels (format)
   (ecase format (:gray 1) (:gray-alpha 2) (:rgb 3) (:rgba 4)))
 
