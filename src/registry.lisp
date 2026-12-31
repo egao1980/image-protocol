@@ -17,15 +17,18 @@ optionally BACKEND-RESIZE (a native fast path for RESIZE-IMAGE)."))
   (:documentation "→ IMAGE-INFO from the header, without decoding pixels."))
 
 (defgeneric backend-decode (backend format octets &key limits frames)
-  (:documentation "Decode OCTETS. Without FRAMES → an IMAGE (first frame). With
-FRAMES T → an IMAGE-SEQUENCE of composited IMAGE-FRAMEs. Must call
-CHECK-DIMENSIONS / CHECK-FRAMES with LIMITS before allocating pixels and
-signal only IMAGE-ERROR conditions for bad input."))
+  (:documentation "Decode OCTETS. Without FRAMES → an IMAGE (first frame; the
+largest image of an icon file). With FRAMES T → an IMAGE-SEQUENCE of
+composited IMAGE-FRAMEs (of an icon file, every image, each of its own size).
+Must call CHECK-DIMENSIONS / CHECK-FRAMES with LIMITS before allocating
+pixels and signal only IMAGE-ERROR conditions for bad input."))
 
 (defgeneric backend-encode (backend image format &key &allow-other-keys)
-  (:documentation "Encode IMAGE → octets. Options arrive with protocol defaults
-applied; signal IMAGE-UNSUPPORTED-OPTION (via WARN or ERROR, see
-*STRICT-OPTIONS*) for ones the backend can't honour."))
+  (:documentation "Encode IMAGE → octets. For the icon formats :ICO and :ICNS
+IMAGE is always an IMAGE-SEQUENCE: one or more images, all of different
+sizes, smallest first. Options arrive with protocol defaults applied; signal
+IMAGE-UNSUPPORTED-OPTION (via WARN or ERROR, see *STRICT-OPTIONS*) for ones
+the backend can't honour."))
 
 (defgeneric backend-resize (backend image width height &key filter reducing-gap linear)
   (:documentation "A native fast path for RESIZE-IMAGE (rules R1–R8 in ops.lisp,

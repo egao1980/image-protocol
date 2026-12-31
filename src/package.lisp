@@ -42,6 +42,7 @@
    #:backend-resize #:*resize-backends*
    ;; editing operations
    #:crop-image #:rotate-image #:flip-image #:resize-image #:thumbnail #:fit-image
+   #:icon-images
    #:composite-image
    #:+resize-filters+
    ;; api

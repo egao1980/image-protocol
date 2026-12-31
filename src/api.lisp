@@ -89,9 +89,10 @@ TRY-NEXT-BACKEND after a decode/encode error, USE-VALUE with a backend."
 
 (defun decode-image (source &key format (formats *enabled-formats*) (limits *image-limits*)
                                  orient backend)
-  "Decode the first frame of SOURCE (octets, pathname or stream) → IMAGE.
-FORMAT overrides sniffing. FORMATS is the allow-list. ORIENT T applies
-EXIF orientation. BACKEND forces a backend."
+  "Decode the first frame of SOURCE (octets, pathname or stream) → IMAGE; of
+an icon file (:ICO, :ICNS) the largest image. FORMAT overrides sniffing.
+FORMATS is the allow-list. ORIENT T applies EXIF orientation. BACKEND forces
+a backend."
   (let* ((octets (%read-source source limits))
          (format (%resolve-format octets format))
          (*image-limits* limits))
@@ -100,7 +101,8 @@ EXIF orientation. BACKEND forces a backend."
       (if backend (run backend) (%with-backends format :decode formats #'run)))))
 
 (defun decode-frames (source &key format (formats *enabled-formats*) (limits *image-limits*) backend)
-  "Decode every frame of SOURCE → IMAGE-SEQUENCE of composited IMAGE-FRAMEs."
+  "Decode every frame of SOURCE → IMAGE-SEQUENCE of composited IMAGE-FRAMEs;
+of an icon file (:ICO, :ICNS) every image, each of its own size, in file order."
   (let* ((octets (%read-source source limits))
          (format (%resolve-format octets format))
          (*image-limits* limits))
@@ -125,28 +127,62 @@ EXIF orientation. BACKEND forces a backend."
     (:png :compression-level 6)))
 
 (defparameter +encode-options+
-  '(:quality :compression-level :subsampling :progressive :loop-count :backend-options))
+  '(:quality :compression-level :subsampling :progressive :loop-count :backend-options :retina))
 
 (defun %check-options (format options)
   (loop for key in options by #'cddr
-        unless (member key +encode-options+)
+        unless (and (member key +encode-options+)
+                    (or (not (eq key :retina)) (eq format :icns)))
           do (error 'image-unsupported-option :format format :option key))
   (destructuring-bind (&key quality compression-level subsampling progressive loop-count
-                         backend-options) options
-    (declare (ignore progressive backend-options))
+                         backend-options retina) options
+    (declare (ignore progressive backend-options retina))
     (when quality (check-type quality (integer 1 100)))
     (when compression-level (check-type compression-level (integer 0 9)))
     (when subsampling (check-type subsampling (member :444 :422 :420)))
     (when loop-count (check-type loop-count (integer 0))))
   (append options (rest (assoc format +encode-defaults+))))
 
+(defun %icon-sequence (images format)
+  "IMAGES (an image, a list of images or an IMAGE-SEQUENCE) → an
+IMAGE-SEQUENCE for an icon file: at least one image, all of different sizes,
+smallest first, so the same images give the same file in any order."
+  (let ((images (typecase images
+                  (image (list images))
+                  (image-sequence (image-sequence-frames images))
+                  (t images))))
+    (flet ((fail (control &rest args)
+             (error 'image-encode-error :format format :cause (apply #'format nil control args)))
+           (size (image) (list (image-width image) (image-height image))))
+      (unless (and (consp images) (every #'image-p images))
+        (fail "an image, or several images of different sizes, expected"))
+      (mapc #'%check-image images)
+      (loop for (image . rest) on images
+            when (find (size image) rest :key #'size :test #'equal)
+              do (fail "two images of ~{~D × ~D~}" (size image)))
+      (make-image-sequence
+       :frames (sort (copy-list images)
+                     (lambda (a b)
+                       (destructuring-bind ((aw ah) (bw bh)) (list (size a) (size b))
+                         (or (< aw bw) (and (= aw bw) (< ah bh))))))))))
+
 (defun encode-image (image format &rest options &key backend &allow-other-keys)
   "Encode IMAGE as FORMAT → octets. Options: :QUALITY 1–100, :COMPRESSION-LEVEL
-0–9, :SUBSAMPLING (:444 :422 :420), :PROGRESSIVE, :LOOP-COUNT,
+0–9, :SUBSAMPLING (:444 :422 :420), :PROGRESSIVE, :LOOP-COUNT, :RETINA,
 :BACKEND-OPTIONS. Defaults: JPEG quality 90, PNG level 6.
-No metadata is written."
-  (%check-image image)
-  (let ((options (copy-list options)))
+No metadata is written.
+
+The icon formats :ICO and :ICNS hold one picture in several sizes: there
+IMAGE may also be a list of images or an IMAGE-SEQUENCE, in any order, each
+of a different size (ICON-IMAGES makes them from one large image). :RETINA T
+(:ICNS only) also stores each image as the 2x version of the size half as
+large, where the format has one."
+  (let ((image (cond ((member format +icon-formats+) (%icon-sequence image format))
+                     ((or (listp image) (image-sequence-p image))
+                      (error 'image-unsupported-feature :format format
+                                                        :feature "several images in one file"))
+                     (t (%check-image image))))
+        (options (copy-list options)))
     (remf options :backend)
     (let ((options (%check-options format options)))
       (flet ((run (b) (apply #'backend-encode b image format options)))

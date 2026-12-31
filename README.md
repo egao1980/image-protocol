@@ -18,7 +18,29 @@ Image decoding and encoding for [cl-stack](https://github.com/egao1980/cl-stack)
 | Conversion | Done in the protocol for every backend: BT.601 gray, rounded 16→8, alpha added as 255 |
 | Metadata | EXIF orientation is read (`exif-orientation`) and not applied unless `:orient t` / `apply-orientation` |
 | Animation | `decode-frames` → composited `image-frame`s with `delay-ms`, plus `loop-count`; `map-frames` |
-| Encoding | `:quality :compression-level :subsampling :progressive :loop-count :backend-options`, with defaults JPEG 90 and PNG 6 (subsampling is the backend's unless asked). Unknown keys are errors. An option a backend can't honour gives the warning `image-option-ignored`, or the error `image-unsupported-option` under `*strict-options*`. |
+| Encoding | `:quality :compression-level :subsampling :progressive :loop-count :retina :backend-options`, with defaults JPEG 90 and PNG 6 (subsampling is the backend's unless asked). Unknown keys are errors. An option a backend can't honour gives the warning `image-option-ignored`, or the error `image-unsupported-option` under `*strict-options*`. |
+
+## Icon files (0.5.0)
+
+`.ico` and `.icns` hold one picture in several sizes. `encode-image` takes the sizes as a list (or an `image-sequence`), and `icon-images` makes them from one large square image:
+
+```lisp
+(let ((logo (stack-image:decode-image #p"logo-1024.png")))
+  (stack-image:encode-image (stack-image:icon-images logo :ico) :ico)               ; 16 24 32 48 64 256
+  (stack-image:encode-image (stack-image:icon-images logo :icns) :icns :retina t))  ; 16 32 64 128 256 512 1024
+(stack-image:decode-image #p"app.ico" :formats '(:ico))   ; the largest image
+(stack-image:decode-frames #p"app.ico" :formats '(:ico))  ; all of them, each of its own size
+```
+
+| | |
+|---|---|
+| Images | One image, a list or an `image-sequence`, in any order. The backend gets them smallest first, so the file does not depend on the order. Two images of one size, or none, signal `image-encode-error`. So does a size the format cannot hold |
+| `icon-images image format &key sizes filter backend` | Square copies of a square image, through `resize-image`. The default sizes stop at the image's own: an icon is never enlarged, and a larger size in `:sizes` is an `image-invalid-argument` |
+| `:retina t` | `:icns` only: each image is also stored as the 2x version of the size half as large. Use it for an application's icon |
+| Decoding | Both formats are off by default, as every format beyond the usual four: name them in `:formats` or `*enabled-formats*` |
+| Other formats | Several images for `:png` and the like signal `image-unsupported-feature` |
+
+The codecs are in [`image-backend-lisp`](https://github.com/egao1980/image-backend-lisp) 0.2.0.
 
 ## Editing operations
 
